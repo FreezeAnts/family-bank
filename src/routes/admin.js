@@ -37,6 +37,7 @@ import { newId, nowIso } from '../utils/ids.js';
 import { writeAudit } from '../services/audit.js';
 import { checkLatest, updateStatusSnapshot } from '../services/updates.js';
 import { listGoals, cancelGoal } from '../services/goals.js';
+import { updateUserDisplayName } from '../services/users.js';
 
 function cents(body) {
   if (body.amountCents != null) return Number(body.amountCents);
@@ -304,6 +305,27 @@ export async function adminRoutes(fastify) {
       ip: clientIp(request),
     });
     return getUserById(id);
+  });
+
+  fastify.patch('/api/admin/users/:id', async (request) => {
+    const parent = requireParent(request);
+    const displayName = request.body?.displayName;
+    if (displayName == null || String(displayName).trim() === '') {
+      const err = new Error('displayName required');
+      err.statusCode = 400;
+      throw err;
+    }
+    try {
+      return updateUserDisplayName({
+        userId: request.params.id,
+        displayName,
+        actorUserId: parent.id,
+        ip: clientIp(request),
+      });
+    } catch (err) {
+      if (err.message === 'User not found') err.statusCode = 404;
+      throw err;
+    }
   });
 
   fastify.post('/api/admin/accounts/savings', async (request) => {

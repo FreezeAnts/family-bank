@@ -75,6 +75,7 @@ export const api = {
   tickMarket: () => request('/api/admin/investments/tick', { method: 'POST', body: {} }),
   users: () => request('/api/admin/users'),
   createUser: (body) => request('/api/admin/users', { method: 'POST', body }),
+  updateUserName: (id, displayName) => request(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: { displayName } }),
   openingBalance: (body) => request('/api/admin/accounts/opening-balance', { method: 'POST', body }),
   createSavingsAccount: (body) => request('/api/admin/accounts/savings', { method: 'POST', body }),
   updateStatus: () => request('/api/admin/updates'),

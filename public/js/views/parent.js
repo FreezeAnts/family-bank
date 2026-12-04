@@ -548,6 +548,28 @@ export async function renderParent(root, section = 'overview') {
       </div>
     </div>
     <div class="card" style="margin-top:1rem">
+      <h3>Family display names</h3>
+      <p class="muted" style="margin-top:.35rem">How each person appears in the app (e.g. Dad, Mom, Josiah). Email sign-in is unchanged.</p>
+      <table style="margin-top:.75rem">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
+        <tbody>
+          ${users.map((u) => `
+            <tr>
+              <td>
+                <form class="inline rename-user-form" data-user="${escapeHtml(u.id)}" style="gap:.35rem">
+                  <input name="displayName" value="${escapeHtml(u.display_name)}" required maxlength="80" />
+                </form>
+              </td>
+              <td>${escapeHtml(u.email)}</td>
+              <td>${escapeHtml(u.role)}</td>
+              <td>
+                <button class="btn secondary save-user-name" type="button" data-user="${escapeHtml(u.id)}">Save</button>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="card" style="margin-top:1rem">
       <h3>Add family user</h3>
       <form class="inline" id="user-form" style="margin-top:.75rem">
         <label>Email<input name="email" type="email" required /></label>
@@ -621,6 +643,23 @@ export async function renderParent(root, section = 'overview') {
     } finally {
       if (btn) btn.disabled = false;
     }
+  });
+  root.querySelectorAll('.save-user-name').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const userId = btn.getAttribute('data-user');
+      const form = root.querySelector(`.rename-user-form[data-user="${CSS.escape(userId)}"]`);
+      if (!form) return;
+      const name = new FormData(form).get('displayName');
+      btn.disabled = true;
+      try {
+        await api.updateUserName(userId, name);
+        toast('Name updated', 'success');
+        location.reload();
+      } catch (err) {
+        toast(err.message, 'error');
+        btn.disabled = false;
+      }
+    });
   });
   root.querySelector('#user-form').addEventListener('submit', async (e) => {
     e.preventDefault();
