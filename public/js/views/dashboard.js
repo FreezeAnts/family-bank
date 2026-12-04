@@ -11,6 +11,9 @@ export async function renderDashboard(root) {
   const name = data.user?.displayName || 'there';
   const accounts = data.accounts || [];
   const byType = Object.fromEntries(accounts.map((a) => [a.type, a]));
+  const savingsTotalCents = accounts
+    .filter((a) => a.type === 'savings')
+    .reduce((sum, a) => sum + (a.balance_cents || 0), 0);
   let recent = [];
   if (accounts[0]) {
     recent = await api.transactions(accounts[0].id);
@@ -24,7 +27,7 @@ export async function renderDashboard(root) {
     <div class="grid">
       ${kpi('Total available money', money(data.totals.availableCents))}
       ${kpi('Chequing', money(byType.chequing?.balance_cents || 0), 'accent-chequing')}
-      ${kpi('Savings', money(byType.savings?.balance_cents || 0), 'accent-savings')}
+      ${kpi('Savings', money(savingsTotalCents), 'accent-savings')}
       ${kpi('Investments portfolio', money(data.portfolioSummary.marketValueCents), 'accent-invest')}
     </div>
 

@@ -1,4 +1,4 @@
-import { requireUser, requireChild, clientIp } from '../auth/rbac.js';
+import { requireUser, requireChild, requireSessionUser, clientIp } from '../auth/rbac.js';
 import { listAccountsForUser, transferBetweenAccounts, assertAccountOwnedBy } from '../services/accounts.js';
 import { listTransactionsForAccount } from '../services/ledger.js';
 import {
@@ -10,7 +10,7 @@ import {
   listWithdrawalRequests,
 } from '../services/withdrawals.js';
 import { listChores, claimChore, listClaims } from '../services/chores.js';
-import { createGoal, listGoals, allocateToGoal } from '../services/goals.js';
+import { createGoal, listGoals, allocateToGoal, cancelGoal } from '../services/goals.js';
 import {
   listMarketplace,
   getPortfolio,
@@ -102,6 +102,7 @@ export async function apiRoutes(fastify) {
 
   fastify.post('/api/transfers', async (request) => {
     const user = requireChild(request);
+    const actor = requireSessionUser(request);
     const amountCents = centsFromBody(request.body);
     return transferBetweenAccounts({
       userId: user.id,
@@ -110,7 +111,7 @@ export async function apiRoutes(fastify) {
       amountCents,
       description: request.body.description,
       idempotencyKey: idemKey(request),
-      actorUserId: user.id,
+      actorUserId: actor.id,
       ip: clientIp(request),
     });
   });
@@ -189,6 +190,17 @@ export async function apiRoutes(fastify) {
       accountId: request.body.accountId,
       amountCents: centsFromBody(request.body),
       note: request.body.note,
+    });
+  });
+
+  fastify.post('/api/goals/:id/cancel', async (request) => {
+    const user = requireChild(request);
+    const actor = requireSessionUser(request);
+    return cancelGoal({
+      goalId: request.params.id,
+      userId: user.id,
+      actorUserId: actor.id,
+      ip: clientIp(request),
     });
   });
 

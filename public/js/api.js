@@ -49,6 +49,9 @@ export const api = {
   goals: () => request('/api/goals'),
   createGoal: (body) => request('/api/goals', { method: 'POST', body }),
   allocateGoal: (id, body) => request(`/api/goals/${id}/allocate`, { method: 'POST', body }),
+  cancelGoal: (id) => request(`/api/goals/${id}/cancel`, { method: 'POST', body: {} }),
+  adminGoals: () => request('/api/admin/goals'),
+  adminCancelGoal: (id) => request(`/api/admin/goals/${id}/cancel`, { method: 'POST', body: {} }),
   market: () => request('/api/investments/market'),
   portfolio: () => request('/api/investments/portfolio'),
   order: (body) => request('/api/investments/orders', { method: 'POST', body }),
@@ -73,8 +76,11 @@ export const api = {
   users: () => request('/api/admin/users'),
   createUser: (body) => request('/api/admin/users', { method: 'POST', body }),
   openingBalance: (body) => request('/api/admin/accounts/opening-balance', { method: 'POST', body }),
+  createSavingsAccount: (body) => request('/api/admin/accounts/savings', { method: 'POST', body }),
   updateStatus: () => request('/api/admin/updates'),
   checkUpdates: () => request('/api/admin/updates/check', { method: 'POST', body: {} }),
+  startPreview: (childUserId) => request('/api/admin/preview', { method: 'POST', body: { childUserId } }),
+  stopPreview: () => request('/api/admin/preview/stop', { method: 'POST', body: {} }),
   devLogin: (email) => request('/auth/dev-login', { method: 'POST', body: { email } }),
 };
 

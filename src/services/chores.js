@@ -1,4 +1,5 @@
 import { getDb, withTransaction } from '../db/pool.js';
+import { getActiveAccountForType } from './accounts.js';
 import { postTransaction } from './ledger.js';
 import { writeAudit } from './audit.js';
 import { newId, nowIso } from '../utils/ids.js';
@@ -121,11 +122,7 @@ export function approveClaim({ claimId, parentUserId, ip }) {
       .get(claimId);
     if (!claim || claim.status !== 'pending') throw new Error('Pending claim not found');
 
-    const account = db
-      .prepare(
-        `SELECT * FROM accounts WHERE user_id = ? AND type = ? AND status = 'active'`
-      )
-      .get(claim.child_user_id, claim.destination_account_type);
+    const account = getActiveAccountForType(claim.child_user_id, claim.destination_account_type);
     if (!account) throw new Error('Destination account not found');
 
     const result = postTransaction({
@@ -183,9 +180,7 @@ export function awardBonus({ parentUserId, childUserId, amountCents, accountType
   assertPositiveCents(amountCents);
   return withTransaction(() => {
     const db = getDb();
-    const account = db
-      .prepare(`SELECT * FROM accounts WHERE user_id = ? AND type = ? AND status = 'active'`)
-      .get(childUserId, accountType || 'chequing');
+    const account = getActiveAccountForType(childUserId, accountType || 'chequing');
     if (!account) throw new Error('Account not found');
 
     const result = postTransaction({

@@ -34,11 +34,38 @@ export function getGoal(goalId, userId = null) {
   return { ...goal, allocated_cents: allocated, progress_pct: Math.min(100, Math.round((allocated / goal.target_cents) * 100)) };
 }
 
-export function listGoals(userId) {
+export function listGoals(userId, { includeCancelled = false } = {}) {
   const goals = getDb()
-    .prepare(`SELECT * FROM savings_goals WHERE user_id = ? ORDER BY created_at DESC`)
+    .prepare(
+      includeCancelled
+        ? `SELECT * FROM savings_goals WHERE user_id = ? ORDER BY created_at DESC`
+        : `SELECT * FROM savings_goals WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC`
+    )
     .all(userId);
   return goals.map((g) => getGoal(g.id));
+}
+
+export function cancelGoal({ goalId, userId, actorUserId, ip }) {
+  return withTransaction(() => {
+    const db = getDb();
+    const goal = db.prepare('SELECT * FROM savings_goals WHERE id = ? AND user_id = ?').get(goalId, userId);
+    if (!goal) throw new Error('Goal not found');
+    if (goal.status !== 'active') throw new Error('Goal is not active');
+
+    db.prepare(`UPDATE savings_goals SET status = 'cancelled' WHERE id = ?`).run(goalId);
+
+    writeAudit({
+      actorUserId,
+      action: 'goal_cancel',
+      entityType: 'savings_goal',
+      entityId: goalId,
+      before: { status: 'active', name: goal.name },
+      after: { status: 'cancelled' },
+      ip,
+    });
+
+    return getGoal(goalId, userId);
+  });
 }
 
 export function allocateToGoal({ userId, goalId, accountId, amountCents, note }) {

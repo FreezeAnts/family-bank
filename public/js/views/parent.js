@@ -20,6 +20,8 @@ function navQuick() {
         <a class="btn secondary" href="#/parent/chores">Create chore</a>
         <a class="btn secondary" href="#/parent/earnings">Award bonus</a>
         <a class="btn secondary" href="#/parent/interest">Manage interest</a>
+        <a class="btn secondary" href="#/parent/goals">Savings goals</a>
+        <a class="btn secondary" href="#/parent/accounts">Account history</a>
         <a class="btn secondary" href="#/parent/reconciliation">Cash reconciliation</a>
       </div>
     </div>`;
@@ -63,12 +65,24 @@ export async function renderParent(root, section = 'overview') {
                 <p class="label">${escapeHtml(c.display_name)}</p>
                 <p class="value">${money(c.accounts.reduce((s, a) => s + a.balance_cents, 0))}</p>
                 <p class="muted">${escapeHtml(c.email)}</p>
+                <button class="btn secondary" type="button" data-preview-child="${escapeHtml(c.id)}" style="margin-top:.75rem">Preview as child</button>
               </div>`).join('') || '<p class="muted">No children yet.</p>'}
           </div>
         </div>
         ${navQuick()}
       </div>
     `;
+    root.querySelectorAll('[data-preview-child]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api.startPreview(btn.getAttribute('data-preview-child'));
+          location.hash = '#/';
+          location.reload();
+        } catch (err) {
+          toast(err.message || 'Could not start preview', 'error');
+        }
+      });
+    });
     return;
   }
 
@@ -99,6 +113,7 @@ export async function renderParent(root, section = 'overview') {
         id: c.id,
         who: c.child_name,
         detail: c.title,
+        submittedAt: c.submitted_at,
         amount: c.amount_cents,
         approve: 'ch-approve',
         reject: 'ch-reject',
@@ -121,6 +136,9 @@ export async function renderParent(root, section = 'overview') {
                 <p class="eyebrow">${escapeHtml(r.kind)}</p>
                 <h3>${escapeHtml(r.who)} · ${money(r.amount)}</h3>
                 <p class="muted">${escapeHtml(r.detail)}</p>
+                ${r.submittedAt
+                  ? `<p class="muted">Submitted ${escapeHtml(new Date(r.submittedAt).toLocaleString())}</p>`
+                  : ''}
               </div>
               ${statusBadge('pending')}
             </div>
@@ -264,8 +282,20 @@ export async function renderParent(root, section = 'overview') {
       </div>
       <div class="card" style="margin-top:1rem">
         <h3>Pending chore claims</h3>
-        <p class="muted">Approve from Approval centre, or open Approvals for confirmation.</p>
-        <a class="btn secondary" href="#/parent/approvals">Open approvals</a>
+        <table style="margin-top:.75rem">
+          <thead>
+            <tr><th>Submitted</th><th>Child</th><th>Chore</th><th>Amount</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${overview.pending.choreClaims.map((c) => `<tr>
+              <td>${new Date(c.submitted_at).toLocaleString()}</td>
+              <td>${escapeHtml(c.child_name)}</td>
+              <td>${escapeHtml(c.title)}</td>
+              <td>${money(c.amount_cents)}</td>
+              <td><a class="btn secondary" href="#/parent/approvals">Review</a></td>
+            </tr>`).join('') || '<tr><td colspan="5">No pending chore submissions.</td></tr>'}
+          </tbody>
+        </table>
       </div>
     `;
     root.querySelector('#chore-form').addEventListener('submit', async (e) => {
@@ -311,7 +341,12 @@ export async function renderParent(root, section = 'overview') {
   if (section === 'interest') {
     root.innerHTML = `
       ${pageHead({ eyebrow: 'Interest', title: 'Savings interest' })}
-      <div class="banner info">Day-count ACT/365 Fixed. Accrues on savings closing balances only. Rate changes never rewrite history.</div>
+      <div class="banner info">
+        <strong>Two-step interest.</strong>
+        <strong>Accrue today</strong> records each active savings account’s daily interest (ACT/365 on today’s balance) in the accrual ledger — balances do not change yet.
+        <strong>Credit month</strong> pays out all uncredited accruals for the <em>current calendar month</em> into each savings account as a posted transaction.
+        A scheduled job accrues nightly and credits the prior month on the 1st.
+      </div>
       <div class="grid">
         ${overview.interestRules.slice(0, 1).map((r) => kpi('Current rate', `${(r.annual_rate_bps / 100).toFixed(2)}%`)).join('') || kpi('Current rate', '—')}
       </div>
@@ -324,6 +359,7 @@ export async function renderParent(root, section = 'overview') {
           <button class="btn secondary" id="accrue">Accrue today</button>
           <button class="btn secondary" id="credit">Credit month</button>
         </div>
+        <p class="muted" id="interest-action-result" style="margin-top:.75rem"></p>
       </div>
     `;
     root.querySelector('#rate-form').addEventListener('submit', async (e) => {
@@ -331,8 +367,113 @@ export async function renderParent(root, section = 'overview') {
       const fd = new FormData(e.target);
       await act('Interest rate updated', () => api.setInterest({ annualRateBps: Number(fd.get('annualRateBps')) }));
     });
-    root.querySelector('#accrue').onclick = () => act('Interest accrued', () => api.accrueInterest());
-    root.querySelector('#credit').onclick = () => act('Interest credited', () => api.creditInterest());
+    const resultEl = root.querySelector('#interest-action-result');
+    root.querySelector('#accrue').onclick = async () => {
+      try {
+        const r = await api.accrueInterest();
+        let msg;
+        if (r.skipped === 'no_rule') msg = 'No interest rate rule applies for today.';
+        else if (!r.accruedAccounts) {
+          msg = `No new accrual rows for ${r.businessDate} (already run today and/or $0 savings balances).`;
+        } else {
+          msg = `Recorded daily accrual for ${r.accruedAccounts} savings account(s) on ${r.businessDate} at ${(r.rateBps / 100).toFixed(2)}% APR. Balances unchanged until you credit the month.`;
+        }
+        if (resultEl) resultEl.textContent = msg;
+        toast('Accrual run complete', 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+    root.querySelector('#credit').onclick = async () => {
+      try {
+        const r = await api.creditInterest();
+        let msg;
+        if (!r.credits?.length) {
+          msg = `Nothing to pay for ${r.period}: no uncredited accruals (run Accrue today first, or already credited).`;
+        } else {
+          const total = r.credits.reduce((s, c) => s + c.amountCents, 0);
+          msg = `Paid ${money(total)} to ${r.credits.length} account(s) for ${r.period}. Check child savings balances and account history.`;
+        }
+        if (resultEl) resultEl.textContent = msg;
+        toast('Monthly credit complete', 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+    return;
+  }
+
+  if (section === 'goals') {
+    const children = await api.adminGoals();
+    root.innerHTML = `
+      ${pageHead({ eyebrow: 'Goals', title: 'Children’s savings goals' })}
+      <div class="banner info">Removing a goal releases earmarked money back to available balance. Children can also remove goals from their Goals page.</div>
+      <div class="stack" style="margin-top:1rem">
+        ${children.map((c) => `
+          <div class="card">
+            <h3>${escapeHtml(c.display_name)}</h3>
+            ${(c.goals || []).map((g) => `
+              <div class="card accent-savings" style="margin-top:.75rem">
+                <div class="row" style="justify-content:space-between;align-items:center">
+                  <h4 style="margin:0">${escapeHtml(g.name)}</h4>
+                  <button class="btn secondary admin-cancel-goal" type="button" data-goal="${escapeHtml(g.id)}">Remove</button>
+                </div>
+                <p class="muted">${money(g.allocated_cents)} of ${money(g.target_cents)} · ${g.progress_pct}%</p>
+              </div>`).join('') || '<p class="muted">No active goals.</p>'}
+          </div>`).join('') || '<p class="muted">No children.</p>'}
+      </div>
+    `;
+    root.querySelectorAll('.admin-cancel-goal').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: 'Remove this goal?',
+          body: 'Earmarked money is released. The child will no longer see this goal.',
+          confirmLabel: 'Remove goal',
+        });
+        if (!ok) return;
+        await act('Goal removed', () => api.adminCancelGoal(btn.getAttribute('data-goal')));
+      });
+    });
+    return;
+  }
+
+  if (section === 'accounts') {
+    const flatAccounts = overview.children.flatMap((c) =>
+      c.accounts.map((a) => ({ ...a, childName: c.display_name }))
+    );
+    root.innerHTML = `
+      ${pageHead({ eyebrow: 'Accounts', title: 'Per-account history' })}
+      <div class="banner info">Children see the same history under Accounts → Recent activity. Pick an account below.</div>
+      <div class="card">
+        <label class="label">Account
+          <select id="parent-hist-account" style="width:100%;margin-top:.35rem">
+            ${flatAccounts.map((a) => `<option value="${a.id}">${escapeHtml(a.childName)} — ${escapeHtml(a.name)} (${money(a.balance_cents)})</option>`).join('')}
+          </select>
+        </label>
+        <div id="parent-txns" style="margin-top:1rem"></div>
+      </div>
+    `;
+    const sel = root.querySelector('#parent-hist-account');
+    const txEl = root.querySelector('#parent-txns');
+    async function loadParentTx(accountId) {
+      txEl.innerHTML = '<p class="muted">Loading…</p>';
+      const rows = await api.transactions(accountId);
+      txEl.innerHTML = `
+        <table>
+          <thead><tr><th>When</th><th>Type</th><th>Description</th><th>Amount</th><th>Status</th></tr></thead>
+          <tbody>
+            ${rows.map((r) => `<tr>
+              <td>${new Date(r.created_at).toLocaleString()}</td>
+              <td>${escapeHtml(r.type)}</td>
+              <td>${escapeHtml(r.description)}</td>
+              <td>${r.direction === 'debit' ? '+' : '−'}${money(r.amount_cents)}</td>
+              <td>${statusBadge(r.status)}</td>
+            </tr>`).join('') || '<tr><td colspan="5">No transactions yet</td></tr>'}
+          </tbody>
+        </table>`;
+    }
+    if (sel?.value) await loadParentTx(sel.value);
+    sel?.addEventListener('change', () => loadParentTx(sel.value));
     return;
   }
 
@@ -416,6 +557,20 @@ export async function renderParent(root, section = 'overview') {
       </form>
     </div>
     <div class="card" style="margin-top:1rem">
+      <h3>Add savings account</h3>
+      <p class="muted" style="margin-top:.35rem">Extra savings buckets (e.g. Church) earn interest like the main Savings account.</p>
+      <form class="inline" id="savings-form" style="margin-top:.75rem">
+        <label>Child
+          <select name="childUserId" required>
+            <option value="">—</option>
+            ${users.filter((u) => u.role === 'child').map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.display_name)}</option>`).join('')}
+          </select>
+        </label>
+        <label>Nickname<input name="name" placeholder="Church" required /></label>
+        <button class="btn primary" type="submit">Create</button>
+      </form>
+    </div>
+    <div class="card" style="margin-top:1rem">
       <h3>Opening balance</h3>
       <form class="inline" id="open-form" style="margin-top:.75rem">
         <label>Account ID<input name="accountId" required /></label>
@@ -471,6 +626,17 @@ export async function renderParent(root, section = 'overview') {
     e.preventDefault();
     const fd = new FormData(e.target);
     await act('User created', () => api.createUser(Object.fromEntries(fd.entries())));
+  });
+  root.querySelector('#savings-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    await act('Savings account created', () =>
+      api.createSavingsAccount({
+        childUserId: fd.get('childUserId'),
+        name: fd.get('name'),
+      })
+    );
+    e.target.reset();
   });
   root.querySelector('#open-form').addEventListener('submit', async (e) => {
     e.preventDefault();

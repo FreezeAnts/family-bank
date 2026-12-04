@@ -8,6 +8,7 @@ A [FreezeAnts](https://www.freezeants.com/) project.
 
 - Double-entry ledger in CAD cents (immutable posts; corrections via reversals)
 - Google OAuth allowlist for parents and children
+- Parent **Preview as child** to walk the child portal without signing out
 - Deposit / withdrawal approval workflows with cash reconciliation
 - Chores, bonuses, savings goals, ACT/365 Fixed interest
 - Simulated educational investment market

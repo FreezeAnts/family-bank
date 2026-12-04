@@ -27,13 +27,29 @@ export function migrate() {
   for (const file of files) {
     if (applied.has(file)) continue;
     const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
-    const apply = db.transaction(() => {
-      db.exec(sql);
-      db.prepare(
-        'INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)'
-      ).run(file, new Date().toISOString());
-    });
-    apply();
+    const needsFkOff = /foreign_keys\s*=\s*OFF/i.test(sql);
+
+    const record = () => {
+      db.prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)').run(
+        file,
+        new Date().toISOString()
+      );
+    };
+
+    if (needsFkOff) {
+      db.pragma('foreign_keys = OFF');
+      try {
+        db.exec(sql);
+        record();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+    } else {
+      db.transaction(() => {
+        db.exec(sql);
+        record();
+      })();
+    }
     console.log(`Applied migration ${file}`);
   }
 }

@@ -1,5 +1,5 @@
 import { api, money } from '../api.js';
-import { escapeHtml, pageHead, toast } from '../ui.js';
+import { confirmModal, escapeHtml, pageHead, toast } from '../ui.js';
 
 export async function renderGoals(root) {
   const [goals, accounts] = await Promise.all([api.goals(), api.accounts()]);
@@ -26,6 +26,7 @@ export async function renderGoals(root) {
             <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required /></label>
             <button class="btn secondary" type="submit">Allocate</button>
           </form>
+          <button class="btn secondary cancel-goal" type="button" data-goal="${g.id}" style="margin-top:.75rem">Remove goal</button>
         </div>`).join('') || '<p class="muted">No goals yet.</p>'}
     </div>
   `;
@@ -40,6 +41,24 @@ export async function renderGoals(root) {
     });
     toast('Goal created', 'success');
     location.reload();
+  });
+
+  root.querySelectorAll('.cancel-goal').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ok = await confirmModal({
+        title: 'Remove this goal?',
+        body: 'Earmarked money is released back to available balance. This cannot be undone.',
+        confirmLabel: 'Remove goal',
+      });
+      if (!ok) return;
+      try {
+        await api.cancelGoal(btn.getAttribute('data-goal'));
+        toast('Goal removed', 'success');
+        location.reload();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
   });
 
   root.querySelectorAll('.alloc-form').forEach((form) => {

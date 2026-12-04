@@ -5,7 +5,12 @@ import {
   exchangeCodeForUser,
 } from '../auth/google.js';
 import { config, googleOAuthConfigured } from '../config.js';
-import { getUserByEmail, requireUser } from '../auth/rbac.js';
+import {
+  clearPreview,
+  getPreviewChild,
+  getUserByEmail,
+  requireSessionUser,
+} from '../auth/rbac.js';
 import { writeAudit } from '../services/audit.js';
 
 export async function authRoutes(fastify) {
@@ -31,6 +36,7 @@ export async function authRoutes(fastify) {
       await request.session.regenerate();
       request.session.userId = user.id;
       request.session.role = user.role;
+      clearPreview(request);
       writeAudit({
         actorUserId: user.id,
         action: 'login',
@@ -61,12 +67,23 @@ export async function authRoutes(fastify) {
 
   fastify.get('/api/me', async (request, reply) => {
     try {
-      const user = requireUser(request);
+      const sessionUser = requireSessionUser(request);
+      const previewChild = getPreviewChild(request);
+      const effective = previewChild || sessionUser;
       return {
-        id: user.id,
-        email: user.email,
-        displayName: user.display_name,
-        role: user.role,
+        id: effective.id,
+        email: effective.email,
+        displayName: effective.display_name,
+        role: effective.role,
+        preview: Boolean(previewChild),
+        realUser: previewChild
+          ? {
+              id: sessionUser.id,
+              email: sessionUser.email,
+              displayName: sessionUser.display_name,
+              role: sessionUser.role,
+            }
+          : null,
         googleConfigured: googleOAuthConfigured(),
         currency: 'CAD',
       };
@@ -87,6 +104,7 @@ export async function authRoutes(fastify) {
       await request.session.regenerate();
       request.session.userId = user.id;
       request.session.role = user.role;
+      clearPreview(request);
       return { ok: true, role: user.role };
     });
   }

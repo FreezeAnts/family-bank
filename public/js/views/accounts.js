@@ -30,8 +30,8 @@ export async function renderAccounts(root) {
     </div>
     <div class="card" style="margin-top:1rem">
       <div class="page-head" style="margin:0 0 .75rem">
-        <h3>Recent activity</h3>
-        <select id="hist-account"></select>
+        <h3>Transactions for this account</h3>
+        <select id="hist-account" aria-label="Choose account"></select>
       </div>
       <div id="txns"></div>
     </div>

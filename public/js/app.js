@@ -38,6 +38,8 @@ const parentRoutes = [
   { hash: '#/parent/chores', label: 'Chores', icon: 'clipboard-list', render: (el) => renderParent(el, 'chores') },
   { hash: '#/parent/earnings', label: 'Earnings', icon: 'badge-dollar-sign', render: (el) => renderParent(el, 'earnings') },
   { hash: '#/parent/interest', label: 'Interest', icon: 'percent', render: (el) => renderParent(el, 'interest') },
+  { hash: '#/parent/goals', label: 'Goals', icon: 'target', render: (el) => renderParent(el, 'goals') },
+  { hash: '#/parent/accounts', label: 'Accounts', icon: 'wallet', render: (el) => renderParent(el, 'accounts') },
   { hash: '#/parent/investments', label: 'Investments', icon: 'candlestick-chart', render: (el) => renderParent(el, 'investments') },
   { hash: '#/parent/reconciliation', label: 'Reconciliation', icon: 'scale', render: (el) => renderParent(el, 'reconciliation') },
   { hash: '#/parent/settings', label: 'Audit & Settings', icon: 'settings', render: (el) => renderParent(el, 'settings') },
@@ -76,11 +78,43 @@ function showLoggedOut(info) {
   }
 }
 
+async function exitPreview() {
+  await api.stopPreview();
+  location.hash = '#/parent';
+  location.reload();
+}
+
+function previewBannerHtml() {
+  if (!me?.preview) return '';
+  const parentName = me.realUser?.displayName || 'Parent';
+  return `
+    <div class="banner preview" role="status">
+      <div>
+        <strong>Previewing as ${me.displayName}</strong>
+        <span class="muted"> — signed in as ${parentName}. Actions apply to this child’s accounts.</span>
+      </div>
+      <button class="btn secondary" type="button" id="exit-preview-banner">Exit preview</button>
+    </div>`;
+}
+
+function bindPreviewExit(root) {
+  root.querySelector('#exit-preview-banner')?.addEventListener('click', async () => {
+    try {
+      await exitPreview();
+    } catch (err) {
+      view.innerHTML = errorBlock(err.message || 'Could not exit preview');
+    }
+  });
+}
+
 function userBlock(target) {
+  const roleLabel = me.preview ? `preview · ${me.role}` : me.role;
   target.innerHTML = `
-    <div>${me.displayName}<br><span class="muted" style="color:inherit;opacity:.75">${me.role}</span></div>
+    <div>${me.displayName}<br><span class="muted" style="color:inherit;opacity:.75">${roleLabel}</span></div>
+    ${me.preview ? '<button class="btn secondary" id="exit-preview-btn" type="button" style="width:100%;margin-bottom:.5rem">Exit preview</button>' : ''}
     <button class="btn secondary" id="logout-btn" type="button" style="width:100%">Sign out</button>
   `;
+  target.querySelector('#exit-preview-btn')?.addEventListener('click', () => exitPreview());
   target.querySelector('#logout-btn').onclick = async () => {
     await api.logout();
     location.href = '/';
@@ -99,16 +133,27 @@ function showLoggedIn() {
   nav.innerHTML = linkHtml(routes, false);
   bottomNav.innerHTML = linkHtml(routes, true);
   userBlock(userChip);
-  mobileUser.innerHTML = `<button class="btn secondary" id="logout-mobile" type="button">Sign out</button>`;
-  document.getElementById('logout-mobile').onclick = async () => {
+  mobileUser.innerHTML = me.preview
+    ? `<button class="btn secondary" id="exit-preview-mobile" type="button">Exit preview</button>`
+    : `<button class="btn secondary" id="logout-mobile" type="button">Sign out</button>`;
+  document.getElementById('exit-preview-mobile')?.addEventListener('click', () => exitPreview());
+  document.getElementById('logout-mobile')?.addEventListener('click', async () => {
     await api.logout();
     location.href = '/';
-  };
+  });
 }
 
 async function render() {
   const routes = routeTable();
-  const hash = location.hash || routes[0].hash;
+  let hash = location.hash || routes[0].hash;
+  if (me.preview && hash.startsWith('#/parent')) {
+    location.hash = '#/';
+    return;
+  }
+  if (!me.preview && me.role === 'parent' && (!hash || hash === '#/')) {
+    location.hash = '#/parent';
+    return;
+  }
   const route = routes.find((r) => r.hash === hash) || routes[0];
   document.querySelectorAll('#nav a, #bottom-nav a').forEach((a) => {
     a.classList.toggle('active', a.getAttribute('data-hash') === route.hash);
@@ -116,6 +161,10 @@ async function render() {
   view.innerHTML = loadingBlock('Loading…');
   try {
     await route.render(view);
+    if (me.preview) {
+      view.insertAdjacentHTML('afterbegin', previewBannerHtml());
+      bindPreviewExit(view);
+    }
     if (window.lucide) window.lucide.createIcons();
   } catch (err) {
     view.innerHTML = errorBlock(err.message || 'Failed to load');
@@ -126,7 +175,9 @@ async function boot() {
   try {
     me = await api.me();
     showLoggedIn();
-    if (me.role === 'parent' && (!location.hash || location.hash === '#/')) {
+    if (me.preview) {
+      if (!location.hash || location.hash.startsWith('#/parent')) location.hash = '#/';
+    } else if (me.role === 'parent' && (!location.hash || location.hash === '#/')) {
       location.hash = '#/parent';
     }
     await render();

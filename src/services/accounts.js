@@ -16,7 +16,7 @@ export function listAccountsForUser(userId) {
         ), 0) AS earmarked_cents
        FROM accounts a
        WHERE a.user_id = ? AND a.status = 'active'
-       ORDER BY CASE a.type WHEN 'chequing' THEN 1 WHEN 'savings' THEN 2 ELSE 3 END`
+       ORDER BY CASE a.type WHEN 'chequing' THEN 1 WHEN 'savings' THEN 2 ELSE 3 END, a.name`
     )
     .all(userId)
     .map((a) => ({
@@ -27,6 +27,61 @@ export function listAccountsForUser(userId) {
 
 export function getAccount(accountId) {
   return getDb().prepare('SELECT * FROM accounts WHERE id = ?').get(accountId);
+}
+
+/** When several accounts share a type (e.g. Church + Savings), pick a stable default for chore/bonus payouts. */
+export function getActiveAccountForType(userId, type) {
+  const db = getDb();
+  if (type === 'savings') {
+    const primary = db
+      .prepare(
+        `SELECT * FROM accounts
+         WHERE user_id = ? AND type = 'savings' AND status = 'active' AND name = 'Savings'
+         LIMIT 1`
+      )
+      .get(userId);
+    if (primary) return primary;
+  }
+  return db
+    .prepare(
+      `SELECT * FROM accounts
+       WHERE user_id = ? AND type = ? AND status = 'active'
+       ORDER BY created_at ASC
+       LIMIT 1`
+    )
+    .get(userId, type);
+}
+
+export function createNamedSavingsAccount({ userId, name, actorUserId, ip }) {
+  const db = getDb();
+  const trimmed = String(name || '').trim();
+  if (!trimmed) throw new Error('Account name required');
+
+  const child = db.prepare(`SELECT id FROM users WHERE id = ? AND role = 'child' AND status = 'active'`).get(userId);
+  if (!child) throw new Error('Child not found');
+
+  const dupe = db
+    .prepare(`SELECT id FROM accounts WHERE user_id = ? AND lower(name) = lower(?)`)
+    .get(userId, trimmed);
+  if (dupe) throw new Error('An account with that name already exists');
+
+  const id = newId();
+  const now = nowIso();
+  db.prepare(`
+    INSERT INTO accounts (id, user_id, type, name, currency, balance_cents, status, created_at)
+    VALUES (?, ?, 'savings', ?, 'CAD', 0, 'active', ?)
+  `).run(id, userId, trimmed, now);
+
+  writeAudit({
+    actorUserId,
+    action: 'account_create',
+    entityType: 'account',
+    entityId: id,
+    after: { userId, name: trimmed, type: 'savings' },
+    ip,
+  });
+
+  return getAccount(id);
 }
 
 export function assertAccountOwnedBy(accountId, userId) {

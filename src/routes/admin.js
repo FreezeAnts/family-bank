@@ -1,4 +1,4 @@
-import { requireParent, clientIp, getUserById } from '../auth/rbac.js';
+import { requireParent, clientIp, getUserById, clearPreview } from '../auth/rbac.js';
 import { getDb } from '../db/pool.js';
 import {
   approveDeposit,
@@ -25,11 +25,18 @@ import { getCashSummary, listReconciliationEvents, addAdjustment } from '../serv
 import { listAudit } from '../services/audit.js';
 import { setInterestRate, listInterestRules, accrueDailyInterest, creditMonthlyInterest } from '../services/interest.js';
 import { tickMarket, setMarketParams, listMarketplace } from '../services/investments.js';
-import { listAccountsForUser, setOpeningBalance, reconcileAccountBalances, createChildAccounts } from '../services/accounts.js';
+import {
+  listAccountsForUser,
+  setOpeningBalance,
+  reconcileAccountBalances,
+  createChildAccounts,
+  createNamedSavingsAccount,
+} from '../services/accounts.js';
 import { parseCadToCents } from '../utils/money.js';
 import { newId, nowIso } from '../utils/ids.js';
 import { writeAudit } from '../services/audit.js';
 import { checkLatest, updateStatusSnapshot } from '../services/updates.js';
+import { listGoals, cancelGoal } from '../services/goals.js';
 
 function cents(body) {
   if (body.amountCents != null) return Number(body.amountCents);
@@ -213,6 +220,43 @@ export async function adminRoutes(fastify) {
     });
   });
 
+  fastify.get('/api/admin/goals', async (request) => {
+    const db = getDb();
+    const childUserId = request.query?.childUserId;
+    if (childUserId) {
+      const child = db
+        .prepare(`SELECT id, display_name, email FROM users WHERE id = ? AND role = 'child'`)
+        .get(childUserId);
+      if (!child) {
+        const err = new Error('Child not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      return { child, goals: listGoals(child.id) };
+    }
+    const children = db
+      .prepare(`SELECT id, display_name, email FROM users WHERE role = 'child' ORDER BY display_name`)
+      .all();
+    return children.map((child) => ({ ...child, goals: listGoals(child.id) }));
+  });
+
+  fastify.post('/api/admin/goals/:id/cancel', async (request) => {
+    const parent = requireParent(request);
+    const db = getDb();
+    const goal = db.prepare('SELECT * FROM savings_goals WHERE id = ?').get(request.params.id);
+    if (!goal) {
+      const err = new Error('Goal not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    return cancelGoal({
+      goalId: goal.id,
+      userId: goal.user_id,
+      actorUserId: parent.id,
+      ip: clientIp(request),
+    });
+  });
+
   fastify.get('/api/admin/investments', async () => listMarketplace());
 
   fastify.post('/api/admin/investments/tick', async (request) => {
@@ -262,6 +306,16 @@ export async function adminRoutes(fastify) {
     return getUserById(id);
   });
 
+  fastify.post('/api/admin/accounts/savings', async (request) => {
+    const parent = requireParent(request);
+    return createNamedSavingsAccount({
+      userId: request.body?.childUserId,
+      name: request.body?.name,
+      actorUserId: parent.id,
+      ip: clientIp(request),
+    });
+  });
+
   fastify.post('/api/admin/accounts/opening-balance', async (request) => {
     const parent = requireParent(request);
     return setOpeningBalance({
@@ -280,4 +334,43 @@ export async function adminRoutes(fastify) {
   fastify.get('/api/admin/updates', async () => updateStatusSnapshot());
 
   fastify.post('/api/admin/updates/check', async () => checkLatest());
+
+  fastify.post('/api/admin/preview', async (request) => {
+    const parent = requireParent(request);
+    const childUserId = String(request.body?.childUserId || '');
+    const child = getUserById(childUserId);
+    if (!child || child.role !== 'child' || child.status !== 'active') {
+      const err = new Error('Child not found');
+      err.statusCode = 404;
+      throw err;
+    }
+    request.session.previewChildId = child.id;
+    writeAudit({
+      actorUserId: parent.id,
+      action: 'preview_start',
+      entityType: 'user',
+      entityId: child.id,
+      after: { childEmail: child.email },
+      ip: clientIp(request),
+    });
+    return {
+      ok: true,
+      preview: true,
+      child: { id: child.id, email: child.email, displayName: child.display_name },
+    };
+  });
+
+  fastify.post('/api/admin/preview/stop', async (request) => {
+    const parent = requireParent(request);
+    const was = request.session.previewChildId || null;
+    clearPreview(request);
+    writeAudit({
+      actorUserId: parent.id,
+      action: 'preview_stop',
+      entityType: 'user',
+      entityId: was,
+      ip: clientIp(request),
+    });
+    return { ok: true, preview: false };
+  });
 }
