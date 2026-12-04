@@ -43,8 +43,12 @@ curl -fsSL -H "User-Agent: FamilyBank-Updater" -o "$ARCHIVE" "$DOWNLOAD_URL"
 EXTRACT="$TMP/extract"
 mkdir -p "$EXTRACT"
 tar -xzf "$ARCHIVE" -C "$EXTRACT"
-SRC="$(find "$EXTRACT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-[[ -d "$SRC" ]] || SRC="$EXTRACT"
+if [[ -f "$EXTRACT/package.json" ]]; then
+  SRC="$EXTRACT"
+else
+  SRC="$(find "$EXTRACT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  [[ -d "$SRC" ]] || SRC="$EXTRACT"
+fi
 
 if [[ ! -f "$SRC/package.json" ]]; then
   echo "Extracted archive does not look like Family Bank (missing package.json)" >&2
