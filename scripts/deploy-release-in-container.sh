@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Safe in-container deploy from a GitHub Release asset (flat family-bank-*.tar.gz).
 set -euo pipefail
 
